@@ -14,7 +14,7 @@ Sie läuft als Web-App vom Home-Bildschirm und wird mit dem Geführten Zugriff g
 | `index.html` | Die ganze App (Oberfläche, Wiedergabe, Import, Nachrichten) |
 | `sw.js` | Service Worker: erst Netz, sonst Zwischenspeicher, damit die App offline startet |
 | `worker/worker.js` | Cloudflare Worker, reicht zwei Feeds der Freien Presse weiter. Änderungen müssen von Hand bei Cloudflare eingefügt werden |
-| `stimme-test.html` | Testseite für die Piper-Stimme „Thorsten“, noch nicht Teil der App |
+| `stimme-test.html` | Testseite für die Piper-Stimme „Thorsten“, nicht Teil der App (zurückgestellt) |
 | `stimme/engine.js` | Modul-Worker: Text zu WAV auf dem Gerät (Piper, onnxruntime-web) |
 | `stimme/*` (Rest) | Unveränderte Fremddateien: onnxruntime-web 1.20.1, @diffusionstudio/piper-wasm 1.0.0 (enthält espeak-ng) |
 
@@ -54,9 +54,9 @@ Sie läuft als Web-App vom Home-Bildschirm und wird mit dem Geführten Zugriff g
 
 ## Stand und nächste Schritte
 
-1. Stimme „Thorsten“ (Qualität high) mit `stimme-test.html` auf dem iPad prüfen: Klang und Geschwindigkeit.
-2. Falls gut: in `index.html` für Nachrichten und Ansagen einbauen, immer einen Satz vorausberechnen, Anna als Reserve behalten.
-3. Falls nicht: mittlere Qualität, sonst Azure Speech (Tarif F0) über den Worker, Schlüssel nur als Cloudflare-Secret `AZURE_KEY`.
+- Entscheidung (01.01.2027): Nachrichten und Ansagen bleiben bei der Systemstimme „Anna“.
+- Stimme „Thorsten“ ist zurückgestellt. `stimme-test.html` und `stimme/` bleiben für später im Repo; `index.html` lädt sie nicht.
+- Falls später doch gewechselt wird: Thorsten (Qualität high) mit `stimme-test.html` auf dem iPad prüfen, dann in `index.html` einbauen (immer einen Satz vorausberechnen, Anna als Reserve). Sonst mittlere Qualität oder Azure Speech (Tarif F0) über den Worker, Schlüssel nur als Cloudflare-Secret `AZURE_KEY`.
 
 ## Lokal testen
 
