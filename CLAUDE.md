@@ -26,6 +26,7 @@ Sie läuft als Web-App vom Home-Bildschirm und wird mit dem Geführten Zugriff g
 - Bibel und Nachrichten laufen nie gleichzeitig.
 - Tippen zählt beim Loslassen, auch wenn der Finger verrutscht; 700 ms Sperre gegen Doppeltippen.
 - Einstellungen sind versteckt: 4 Sekunden auf den Buchnamen drücken.
+- Dort je Buch: Stand anzeigen, zu einem Kapitel springen (Kapitelanfang) oder „Von vorn“ (Stand löschen, mit Sicherheitsabfrage).
 - Fehler werden in einfachen Worten angesagt. Die App darf nie stumm hängen bleiben.
 
 ## Daten

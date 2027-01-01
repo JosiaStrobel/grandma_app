@@ -59,6 +59,9 @@ button,input,select{font:inherit;color:inherit}
 #liste li{display:flex;align-items:center;gap:12px;padding:10px 0;border-bottom:1px solid #ddd}
 #liste div{flex:1;min-width:0}
 #liste small{display:block;color:#565c69}
+#liste .stand{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:6px}
+#liste .stand select{min-height:44px;max-width:100%;padding:6px 10px;border-radius:10px;border:1px solid #888;background:#fff}
+#liste .stand .knopf{min-height:44px;padding:6px 14px}
 .zeile{display:flex;align-items:center;justify-content:space-between;gap:16px;min-height:48px}
 .zeile select{min-height:44px;padding:6px 10px;border-radius:10px;border:1px solid #888;background:#fff}
 #newsAdresse{width:100%;min-height:48px;padding:8px 12px;border:1px solid #888;border-radius:10px}
@@ -414,7 +417,7 @@ async function zeichneListe(){
     const li = document.createElement('li'), d = document.createElement('div'), k = document.createElement('small'), x = document.createElement('button');
     d.textContent = b.name;
     k.textContent = b.stuecke.length + (b.stuecke.length === 1 ? ' Datei, ' : ' Dateien, ') + mb(b.stuecke.reduce((a,s) => a + s.groesse,0));
-    d.append(k); x.className = 'knopf weg'; x.type = 'button'; x.textContent = 'Löschen';
+    d.append(k, standZeile(b)); x.className = 'knopf weg'; x.type = 'button'; x.textContent = 'Löschen';
     x.setAttribute('aria-label', b.name + ' löschen');
     x.onclick = async () => {
       if (!x.dataset.sicher){ x.dataset.sicher = 1; x.textContent = 'Wirklich löschen?'; setTimeout(() => { delete x.dataset.sicher; x.textContent = 'Löschen'; }, 4000); return; }
@@ -424,6 +427,35 @@ async function zeichneListe(){
   });
   $('speicher').textContent = '';
   try { const e = await navigator.storage.estimate(); $('speicher').textContent = 'Belegt: ' + mb(e.usage) + ' von etwa ' + mb(e.quota) + '.'; } catch(e){}
+}
+function standText(b){
+  const st = merk.stand[b.name], s = st && b.stuecke.find(s => s.id === st.id);
+  if (!s) return 'Noch nicht begonnen';
+  const t = Math.floor(st.t || 0);
+  return 'Jetzt: ' + s.name + (t >= 1 ? ' (' + Math.floor(t/60) + ':' + String(t%60).padStart(2,'0') + ')' : '');
+}
+function standSetzen(b, nr){                      // nr = Index des Stücks, null = von vorn
+  if (nr === null) delete merk.stand[b.name]; else merk.stand[b.name] = {id: b.stuecke[nr].id, t: 0};
+  merken();
+  if (buecher[bi] === b) waehleBuch(bi);          // aktuelles Buch gleich neu bereitstellen
+  zeichneListe();
+}
+function standZeile(b){
+  const z = document.createElement('div'), info = document.createElement('small'), sel = document.createElement('select'), v = document.createElement('button');
+  z.className = 'stand'; info.textContent = standText(b);
+  sel.setAttribute('aria-label', b.name + ': springen zu Kapitel');
+  sel.add(new Option('Springen zu …', ''));
+  b.stuecke.forEach((s,i) => sel.add(new Option(s.name, String(i))));
+  sel.onchange = () => { if (sel.value !== '') standSetzen(b, +sel.value); };
+  v.className = 'knopf'; v.type = 'button'; v.textContent = 'Von vorn';
+  v.setAttribute('aria-label', b.name + ' von vorn beginnen');
+  v.disabled = !merk.stand[b.name];
+  v.onclick = () => {
+    if (!v.dataset.sicher){ v.dataset.sicher = 1; v.textContent = 'Wirklich von vorn?'; setTimeout(() => { delete v.dataset.sicher; v.textContent = 'Von vorn'; }, 4000); return; }
+    standSetzen(b, null);
+  };
+  z.append(info, sel, v);
+  return z;
 }
 async function neuLaden(){
   await leseBuecher();
