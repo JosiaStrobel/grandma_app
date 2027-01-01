@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex">
+<title>Stimme testen</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f6f1e4;color:#1d2433;font:18px/1.5 system-ui,-apple-system,sans-serif;padding:24px 16px 60px}
+main{max-width:640px;margin:0 auto}h1{font-size:30px;line-height:1.15;margin:0 0 8px}label{font-weight:700;display:block;margin:20px 0 6px}
+select,textarea{font:inherit;color:inherit;width:100%;border:1px solid #888;border-radius:12px;padding:10px 12px;background:#fff}textarea{min-height:190px}
+.k{display:flex;gap:12px;flex-wrap:wrap;margin-top:20px}button{font:inherit;font-weight:700;min-height:52px;padding:10px 22px;border:0;border-radius:14px;background:#17713a;color:#fff}
+button.b{background:#1f4e8c}button:disabled{opacity:.45}progress{width:100%;height:14px;margin-top:20px;accent-color:#17713a}#s{white-space:pre-line;margin-top:16px;font-variant-numeric:tabular-nums}
+#u{font-weight:700;font-size:20px;margin-top:16px}
+</style></head><body><main>
+<h1>Thorsten testen</h1>
+<p>Die Stimme wird einmal geladen, am besten im WLAN. Danach rechnet sie direkt auf diesem Gerät.</p>
+<label for="stufe">Qualität</label>
+<select id="stufe"><option value="high">Hoch (114 MB)</option><option value="medium">Mittel (etwa 63 MB)</option></select>
+<label for="text">Text, ein Satz pro Zeile</label>
+<textarea id="text">Nachrichten der Freien Presse. Heute ist Freitag, der erste Januar.
+Aus Reichenbach.
+Telefonseelsorge sucht Helfer.
+Aus dem Vogtland.
+Seltene Wasserfälle im Vogtland laden zu Neujahrsspaziergang ein.
+Jakobswege im Vogtland sollen bekannter werden.</textarea>
+<div class="k"><button id="los" type="button">Laden und vorlesen</button><button id="anna" class="b" type="button">Zum Vergleich: Anna</button></div>
+<progress id="p" max="1" value="0" hidden></progress>
+<div id="u" role="status"></div><div id="s"></div>
+</main><script>
+'use strict';
+const $ = i => document.getElementById(i), ton = new Audio(), zahl = x => x.toFixed(1).replace('.', ',');
+const w = new Worker('stimme/engine.js', {type:'module'}); let nr = 0, lauf = 0, geladen = ''; const offen = {};
+w.onmessage = ({data:d}) => {
+  if (d.art === 'fortschritt'){ $('p').hidden = !!d.fertig; if (d.fertig) $('u').textContent = 'Stimme wird gestartet …';
+    else { $('p').value = d.g ? d.n/d.g : 0; $('u').textContent = 'Stimme wird geladen: ' + Math.round(d.n/1e6) + (d.g ? ' von ' + Math.round(d.g/1e6) : '') + ' MB'; } return; }
+  const o = offen[d.nr]; delete offen[d.nr]; if (o) d.art === 'ok' ? o[0](d) : o[1](new Error(d.text));
+};
+w.onerror = e => { $('u').textContent = 'Das klappt auf diesem Gerät nicht: ' + (e.message || 'Worker startet nicht'); $('los').disabled = false; };
+const frage = m => new Promise((ok, nein) => { m.nr = ++nr; offen[m.nr] = [ok, nein]; w.postMessage(m); });
+const saetze = () => $('text').value.split('\n').map(x => x.trim()).filter(Boolean);
+const stille = () => { const b = new DataView(new ArrayBuffer(844)), s = (o,t) => [...t].forEach((c,i) => b.setUint8(o+i, c.charCodeAt(0)));
+  s(0,'RIFF'); b.setUint32(4,836,true); s(8,'WAVEfmt '); b.setUint32(16,16,true); b.setUint16(20,1,true); b.setUint16(22,1,true); b.setUint32(24,8000,true); b.setUint32(28,16000,true); b.setUint16(32,2,true); b.setUint16(34,16,true); s(36,'data'); b.setUint32(40,800,true); return URL.createObjectURL(new Blob([b],{type:'audio/wav'})); };
+const spiele = wav => new Promise((ok, nein) => { const u = URL.createObjectURL(new Blob([wav],{type:'audio/wav'})); ton.src = u; ton.onended = () => { URL.revokeObjectURL(u); ok(); }; ton.onerror = () => nein(new Error('Ton lässt sich nicht abspielen')); ton.play().catch(nein); });
+$('los').onclick = async () => {
+  const ich = ++lauf; $('los').disabled = true; $('s').textContent = ''; if (window.speechSynthesis) speechSynthesis.cancel();
+  ton.src = stille(); ton.play().catch(() => {});                // schaltet den Ton auf dem iPad frei
+  try {
+    const stufe = $('stufe').value;
+    if (geladen !== stufe){ $('u').textContent = 'Stimme wird vorbereitet …'; await frage({art:'laden', stufe}); geladen = stufe; }
+    const liste = saetze(); let rechnen = 0, dauer = 0, warten = 0;
+    $('u').textContent = 'Erster Satz wird berechnet …';
+    let naechster = frage({art:'sprechen', text:liste[0], tempo:1.1});
+    for (let i = 0; i < liste.length; i++){
+      const t = performance.now(), e = await naechster; if (i) warten = Math.max(warten, (performance.now() - t)/1000);
+      if (ich !== lauf) return;
+      rechnen += e.rechnen; dauer += e.dauer;
+      $('s').textContent += 'Satz ' + (i+1) + ': ' + zahl(e.rechnen) + ' s gerechnet, ' + zahl(e.dauer) + ' s Ton\n';
+      if (i+1 < liste.length){ naechster = frage({art:'sprechen', text:liste[i+1], tempo:1.1}); naechster.catch(() => {}); }
+      $('u').textContent = 'Liest vor …'; await spiele(e.wav); await new Promise(r => setTimeout(r, 500));
+    }
+    const f = dauer / rechnen;
+    $('u').textContent = (f > 1.5 ? 'Schnell genug.' : f > 1 ? 'Knapp schnell genug.' : 'Zu langsam, nimm besser die mittlere Qualität.') + ' Rechnet ' + zahl(f) + '-mal so schnell, wie es spricht. Längste Wartezeit zwischen den Sätzen: ' + zahl(warten) + ' s.';
+  } catch(e){ $('u').textContent = 'Das hat nicht geklappt: ' + e.message; }
+  $('los').disabled = false;
+};
+$('anna').onclick = () => { lauf++; ton.pause(); $('los').disabled = false; speechSynthesis.cancel(); saetze().forEach(t => { const u = new SpeechSynthesisUtterance(t); u.lang = 'de-DE'; u.rate = .9; speechSynthesis.speak(u); }); };
+</script></body></html>
