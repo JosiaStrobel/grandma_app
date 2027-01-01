@@ -25,7 +25,8 @@ button,input,select{font:inherit;color:inherit}
 #kopf{text-align:center;padding:1vmin 0}
 #buch{font-size:clamp(34px,9vmin,104px);font-weight:800;line-height:1.1;overflow-wrap:anywhere}
 #kapitel{font-size:clamp(20px,4vmin,44px);margin-top:.2em;color:#4a5060;min-height:1.3em}
-#flaechen{flex:1;min-height:0;display:grid;grid-template-columns:2fr 3fr;gap:2.5vmin}
+#flaechen{flex:1;min-height:0;display:grid;grid-template-columns:2fr 3fr;grid-template-rows:minmax(0,1fr);gap:2.5vmin}
+#flaechen.mitNews{grid-template-rows:minmax(0,7fr) minmax(0,3fr)}
 .flaeche{border:0;border-radius:5vmin;color:#fff;display:flex;flex-direction:column;align-items:center;justify-content:center;
   gap:3vmin;padding:2vmin;min-width:0;cursor:pointer;touch-action:none}
 .flaeche svg{width:min(50%,30vmin);height:auto;fill:currentColor;pointer-events:none}
@@ -34,6 +35,9 @@ button,input,select{font:inherit;color:inherit}
 #wechsel span{font-size:clamp(22px,5.5vmin,66px)}
 #start{background:#17713a}
 #start.an{background:#b3261e}
+#news{grid-column:1/-1;flex-direction:row;gap:4vmin;background:#f0b429;color:#1d2433}
+#news svg{width:13vmin}
+#news.an{background:#b3261e;color:#fff}
 .flaeche.gedrueckt{box-shadow:inset 0 0 0 1.6vmin rgba(255,255,255,.55)}
 .flaeche:focus-visible{outline:6px solid #1d2433;outline-offset:4px}
 
@@ -57,6 +61,8 @@ button,input,select{font:inherit;color:inherit}
 #liste small{display:block;color:#565c69}
 .zeile{display:flex;align-items:center;justify-content:space-between;gap:16px;min-height:48px}
 .zeile select{min-height:44px;padding:6px 10px;border-radius:10px;border:1px solid #888;background:#fff}
+#newsAdresse{width:100%;min-height:48px;padding:8px 12px;border:1px solid #888;border-radius:10px}
+.zeile select{max-width:55%}
 .zeile input{width:26px;height:26px}
 </style>
 </head>
@@ -74,6 +80,10 @@ button,input,select{font:inherit;color:inherit}
     <button class="flaeche" id="start" type="button">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path id="symbol" d="M6 3.500v17L21 12Z"/></svg>
       <span id="startText">Start</span>
+    </button>
+    <button class="flaeche" id="news" type="button" hidden>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path id="newsSymbol" d=""/></svg>
+      <span id="newsText">Nachrichten</span>
     </button>
   </div>
 </main>
@@ -95,6 +105,13 @@ button,input,select{font:inherit;color:inherit}
         <option value="1">Normal</option><option value="1.15">Etwas schneller</option>
       </select></label>
     <label class="zeile">Buchnamen beim Wechseln ansagen <input type="checkbox" id="ansage"></label>
+    <label class="zeile">Stimme für Ansagen und Nachrichten <select id="stimme"></select></label>
+    <h2>Nachrichten</h2>
+    <p>Liest Überschriften der Freien Presse aus Reichenbach und dem Vogtland vor. Trage hier die Adresse deines Cloudflare Workers ein.</p>
+    <input type="url" id="newsAdresse" placeholder="https://….workers.dev" autocapitalize="off" autocorrect="off" spellcheck="false" aria-label="Adresse des Workers">
+    <p style="margin-top:12px"><button class="knopf" id="newsAn" type="button">Testen und einschalten</button>
+      <button class="knopf weg" id="newsAus" type="button" hidden>Ausschalten</button></p>
+    <p id="newsMeldung" role="status"></p>
     <p style="margin-top:28px"><button class="knopf voll" id="fertig" type="button">Fertig</button></p>
   </div>
 </section>
@@ -166,7 +183,7 @@ function loescheBuch(b){
     t.oncomplete = ok; t.onerror = () => nein(t.error);
   });
 }
-let merk = {buch:null, stand:{}, tempo:1, ansage:true};
+let merk = {buch:null, stand:{}, tempo:1, ansage:true, news:false, newsAdresse:'', stimme:''};
 try { Object.assign(merk, JSON.parse(localStorage.getItem('bibel-hoeren') || '{}')); } catch(e){}
 function merken(){ try { localStorage.setItem('bibel-hoeren', JSON.stringify(merk)); } catch(e){} }
 
@@ -189,6 +206,8 @@ function standSichern(){
   merken();
 }
 function zeige(){
+  zeigeNews();
+  if (newsAn) return;
   const b = buecher[bi], an = willSpielen;
   $('buch').textContent = b ? b.name : 'Bibel hören';
   $('kapitel').textContent = b && b.stuecke.length > 1 ? 'Teil ' + (si + 1) + ' von ' + b.stuecke.length : '';
@@ -268,11 +287,101 @@ function sage(text){
   const u = new SpeechSynthesisUtterance(text.replace(/^1\. /,'Erster ').replace(/^2\. /,'Zweiter ').replace(/^3\. /,'Dritter ')
     .replace(/^(Erster|Zweiter|Dritter) (Mose|Samuel|Könige|Chronik)/, (_,z,n) => ({Erster:'Erstes',Zweiter:'Zweites',Dritter:'Drittes'})[z] + ' Buch ' + n)
     .replace(/^4\. Mose/,'Viertes Buch Mose').replace(/^5\. Mose/,'Fünftes Buch Mose'));
-  u.lang = 'de-DE'; u.rate = .9;
+  stimmeSetzen(u);
   speechSynthesis.speak(u);
+}
+
+/* ---------- Nachrichten ---------- */
+const QUELLEN = [['reichenbach','Aus Reichenbach'],['vogtland','Aus dem Vogtland']];
+const MINDESTENS = 5, HOECHSTENS = 12;          // Überschriften je Gebiet
+let newsAn = false, newsNr = 0, newsStelle = '', satz = null;
+
+const deutscheStimmen = () => 'speechSynthesis' in window ? speechSynthesis.getVoices().filter(v => /^de/i.test(v.lang)) : [];
+function stimmeSetzen(u){
+  const v = deutscheStimmen().find(v => v.voiceURI === merk.stimme);
+  if (v) u.voice = v;
+  u.lang = v ? v.lang : 'de-DE'; u.rate = .9;
+}
+function zeigeNews(){
+  $('news').hidden = !merk.news;
+  $('flaechen').classList.toggle('mitNews', merk.news);
+  $('news').classList.toggle('an', newsAn);
+  $('newsText').textContent = newsAn ? 'Stopp' : 'Nachrichten';
+  $('newsSymbol').setAttribute('d', newsAn ? 'M5 5h14v14H5Z' : 'M2 4h16v14a2 2 0 0 0 2 2H4a2 2 0 0 1-2-2ZM4.500 7v4h5V7ZM11.500 7v1.500h4V7ZM11.500 9.500V11h4V9.500ZM4.500 13v1.500h11V13ZM4.500 16v1.500h11V16ZM19.500 8H22v10a1.250 1.250 0 0 1-2.500 0Z');
+  if (newsAn){ $('buch').textContent = 'Nachrichten'; $('kapitel').textContent = newsStelle; }
+}
+function sprich(text){                           // ein Satz; löst auch auf, falls iPadOS kein Ende meldet
+  return new Promise(ok => {
+    const uhr = setTimeout(ok, 8000 + text.length * 150), fertig = () => { clearTimeout(uhr); ok(); };
+    satz = new SpeechSynthesisUtterance(text);   // global gehalten, sonst verschluckt Safari das Ende
+    stimmeSetzen(satz); satz.onend = satz.onerror = fertig;
+    speechSynthesis.speak(satz);
+  });
+}
+const pause = ms => new Promise(ok => setTimeout(ok, ms));
+const tagVon = d => { d = new Date(d); return new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime(); };
+async function holeFeed(art, adresse){
+  const r = await fetch(adresse.replace(/\/+$/,'') + '/' + art, {signal: AbortSignal.timeout(10000), cache:'no-store'});
+  if (!r.ok) throw new Error('Antwort ' + r.status);
+  const x = new DOMParser().parseFromString(await r.text(), 'application/xml');
+  const e = [...x.getElementsByTagName('entry')].map(e => {
+    const f = n => { const k = e.getElementsByTagName(n)[0]; return k ? k.textContent.trim() : ''; };
+    return {id: f('id').split(':').pop(), titel: f('title').replace(/\s+/g,' '), zeit: Date.parse(f('published') || f('updated'))};
+  }).filter(e => e.titel && e.zeit);
+  if (!e.length) throw new Error('keine Überschriften gefunden');
+  return e.sort((a,b) => b.zeit - a.zeit);
+}
+async function holeNews(adresse){
+  const feeds = await Promise.all(QUELLEN.map(q => holeFeed(q[0], adresse)));
+  return feeds.map(f => f.slice(0,40));
+}
+// Alles von heute; an ruhigen Tagen mit den neuesten der letzten Tage aufgefüllt. Nichts doppelt.
+function auswahl(feeds){
+  const heute = tagVon(Date.now()), gesagt = new Set(feeds[0].map(e => e.id));
+  return feeds.map((f,i) => {
+    const frisch = f.filter(e => e.zeit > heute - 3*864e5 && (i === 0 || !gesagt.has(e.id)));
+    const n = frisch.filter(e => e.zeit >= heute).length;
+    return frisch.slice(0, Math.min(HOECHSTENS, Math.max(MINDESTENS, n)));
+  });
+}
+const sprechbar = t => { t = t.replace(/[„“”"»«]/g,'').replace(/\s+[–—-]\s+/g,', ').replace(/([?!]),/g,'$1'); return /[.!?]$/.test(t) ? t : t + '.'; };
+function tagName(z){
+  const d = Math.round((tagVon(Date.now()) - tagVon(z)) / 864e5);
+  return d <= 0 ? 'Von heute.' : d === 1 ? 'Von gestern.' : 'Vom ' + new Date(z).toLocaleDateString('de-DE',{weekday:'long'}) + '.';
+}
+function newsStopp(){ if (!newsAn) return; newsNr++; newsAn = false; speechSynthesis.cancel(); zeige(); }
+async function newsStart(){
+  const nr = ++newsNr, laeuft = () => nr === newsNr;
+  halt(); newsAn = true; newsStelle = ''; zeige();
+  speechSynthesis.cancel();
+  const datum = new Date().toLocaleDateString('de-DE',{weekday:'long',day:'numeric',month:'long'});
+  const gruss = sprich('Nachrichten der Freien Presse. Heute ist ' + datum + '.');   // sofort, sonst bleibt iPadOS stumm
+  let feeds = null;
+  try { feeds = await holeNews(merk.newsAdresse); try { localStorage.setItem('bibel-hoeren-news', JSON.stringify({zeit:Date.now(), feeds})); } catch(e){} }
+  catch(e){ try { const a = JSON.parse(localStorage.getItem('bibel-hoeren-news')); if (a && tagVon(a.zeit) === tagVon(Date.now())) feeds = a.feeds; } catch(x){} }
+  await gruss;
+  const schritt = async (text, ms) => { if (!laeuft()) return; await sprich(text); if (laeuft()) await pause(ms); };
+  if (!feeds) await schritt('Die Nachrichten sind gerade nicht erreichbar. Bitte versuche es später noch einmal.', 0);
+  else {
+    const teile = auswahl(feeds);
+    for (let i = 0; i < teile.length && laeuft(); i++){
+      await schritt(QUELLEN[i][1] + '.', 500);
+      if (!teile[i].length) await schritt('Hier gibt es nichts Neues.', 500);
+      let tag = '';
+      for (let k = 0; k < teile[i].length && laeuft(); k++){
+        const e = teile[i][k], t = tagName(e.zeit);
+        newsStelle = QUELLEN[i][1] + ', ' + (k+1) + ' von ' + teile[i].length; zeige();
+        if (t !== tag){ tag = t; await schritt(t, 400); }
+        await schritt(sprechbar(e.titel), 1200);
+      }
+    }
+    await schritt('Das waren die Nachrichten.', 0);
+  }
+  if (laeuft()){ newsAn = false; zeige(); }
 }
 flaeche($('start'), () => {
   if (!buecher.length) return oeffneEinst();
+  newsStopp();
   if ('speechSynthesis' in window) speechSynthesis.cancel();
   if (willSpielen) return halt();
   willSpielen = true; zeige();
@@ -280,10 +389,12 @@ flaeche($('start'), () => {
 });
 flaeche($('wechsel'), () => {
   if (!buecher.length) return oeffneEinst();
+  newsStopp();
   halt();
   waehleBuch((bi + 1) % buecher.length);
   sage(buecher[bi].name);
 });
+flaeche($('news'), () => newsAn ? newsStopp() : newsStart());
 document.addEventListener('contextmenu', e => e.preventDefault());
 
 /* ---------- Versteckter Bereich ---------- */
@@ -292,9 +403,10 @@ $('kopf').addEventListener('pointerdown', () => { clearTimeout(halteUhr); halteU
 ['pointerup','pointercancel','pointerleave'].forEach(n => $('kopf').addEventListener(n, () => clearTimeout(halteUhr)));
 const mb = n => n > 1e9 ? (n/1e9).toFixed(1).replace('.',',') + ' GB' : Math.max(1,Math.round(n/1e6)) + ' MB';
 
-function oeffneEinst(){ if (buecher.length) halt(); $('einst').hidden = false; $('app').inert = true; zeichneListe(); }
+function oeffneEinst(){ newsStopp(); if (buecher.length) halt(); $('einst').hidden = false; $('app').inert = true; zeichneListe(); }
 async function zeichneListe(){
   $('tempo').value = String(merk.tempo); $('ansage').checked = merk.ansage;
+  $('newsAdresse').value = merk.newsAdresse; $('newsAus').hidden = !merk.news; zeichneStimmen();
   $('fertig').disabled = !buecher.length;
   const ul = $('liste'); ul.textContent = '';
   if (!buecher.length){ const li = document.createElement('li'); li.textContent = 'Noch keine Bücher. Füge oben die heruntergeladenen Dateien hinzu.'; ul.append(li); }
@@ -320,6 +432,26 @@ async function neuLaden(){
 }
 $('fertig').onclick = () => { $('einst').hidden = true; $('app').inert = false; $('meldung').textContent = ''; };
 $('tempo').onchange = e => { merk.tempo = +e.target.value; merken(); };
+function zeichneStimmen(){
+  const s = $('stimme'); s.textContent = ''; s.add(new Option('Standard',''));
+  deutscheStimmen().forEach(v => s.add(new Option(v.name, v.voiceURI)));
+  s.value = merk.stimme; if (s.selectedIndex < 0) s.value = '';
+}
+if ('speechSynthesis' in window) speechSynthesis.addEventListener('voiceschanged', zeichneStimmen);
+$('stimme').onchange = e => { merk.stimme = e.target.value; merken(); speechSynthesis.cancel(); sprich('So klingt diese Stimme.'); };
+$('newsAn').onclick = async () => {
+  let a = $('newsAdresse').value.trim();
+  if (a && !/^https?:/i.test(a)) a = 'https://' + a;
+  if (!a){ $('newsMeldung').textContent = 'Bitte zuerst die Adresse eintragen.'; return; }
+  $('newsAn').disabled = true; $('newsMeldung').textContent = 'Wird getestet …';
+  try {
+    const t = auswahl(await holeNews(a));
+    merk.newsAdresse = $('newsAdresse').value = a; merk.news = true; merken(); zeige(); $('newsAus').hidden = false;
+    $('newsMeldung').textContent = 'Funktioniert und ist eingeschaltet. Gerade ' + t[0].length + ' Überschriften aus Reichenbach und ' + t[1].length + ' aus dem Vogtland.';
+  } catch(x){ $('newsMeldung').textContent = 'Das hat nicht geklappt (' + x.message + '). Prüfe die Adresse und ob der Worker veröffentlicht ist.'; }
+  $('newsAn').disabled = false;
+};
+$('newsAus').onclick = () => { merk.news = false; merken(); zeige(); $('newsAus').hidden = true; $('newsMeldung').textContent = 'Nachrichten sind ausgeschaltet.'; };
 $('ansage').onchange = e => { merk.ansage = e.target.checked; merken(); };
 
 /* ---------- Import (ZIP oder einzelne Dateien) ---------- */
